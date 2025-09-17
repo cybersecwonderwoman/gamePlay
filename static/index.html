@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>GamePlay Quiz - Interactive Quiz Platform</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            text-align: center; 
+            padding: 20px; 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            min-height: 100vh;
+            margin: 0;
+        }
+        .container { max-width: 800px; margin: 0 auto; }
+        .card { 
+            background: rgba(255,255,255,0.1); 
+            padding: 30px; 
+            border-radius: 15px; 
+            margin: 20px 0;
+            backdrop-filter: blur(10px);
+        }
+        input, textarea, button, select { 
+            padding: 12px; 
+            margin: 8px; 
+            border: none; 
+            border-radius: 8px; 
+            font-size: 16px;
+        }
+        button { 
+            background: #28a745; 
+            color: white; 
+            cursor: pointer; 
+            transition: all 0.3s;
+        }
+        button:hover { background: #218838; transform: translateY(-2px); }
+        .option { 
+            background: #007bff; 
+            display: block; 
+            width: 100%; 
+            margin: 10px 0;
+        }
+        .option:hover { background: #0056b3; }
+        .option:disabled { background: #6c757d; cursor: not-allowed; }
+        .timer { font-size: 24px; color: #ffc107; margin: 15px 0; }
+        .ranking { 
+            background: rgba(255,255,255,0.2); 
+            padding: 10px; 
+            margin: 5px 0; 
+            border-radius: 8px;
+        }
+        .game-code { 
+            font-size: 48px; 
+            font-weight: bold; 
+            color: #ffc107; 
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+        .question-input { 
+            background: rgba(255,255,255,0.1); 
+            padding: 20px; 
+            margin: 15px 0; 
+            border-radius: 10px;
+        }
+        .settings { text-align: left; margin: 20px 0; }
+        .settings label { display: block; margin: 10px 0; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎯 GamePlay Quiz - Interactive Platform</h1>
+        
+        <div class="card">
+            <h2>Escolha uma opção:</h2>
+            <button onclick="showHostSetup()" style="font-size: 20px; padding: 20px 40px;">
+                🎮 Criar Quiz (Host)
+            </button>
+            <button onclick="showJoinGame()" style="font-size: 20px; padding: 20px 40px;">
+                👥 Entrar no Jogo
+            </button>
+        </div>
+
+        <!-- Host Setup -->
+        <div id="hostSetup" class="card" style="display:none;">
+            <h2>Criar Novo Quiz</h2>
+            <input type="text" id="quizTitle" placeholder="Título do Quiz" style="width: 300px;">
+            
+            <div class="settings">
+                <label>
+                    ⏱️ Tempo por pergunta: 
+                    <input type="number" id="timer" value="30" min="10" max="120" style="width: 80px;"> segundos
+                </label>
+                <label>
+                    <input type="checkbox" id="shuffle"> 🔀 Embaralhar respostas para cada jogador
+                </label>
+            </div>
+            
+            <div id="questions"></div>
+            <button onclick="addQuestion()">➕ Adicionar Pergunta</button>
+            <button onclick="createGame()" style="background: #dc3545;">🚀 Criar Jogo</button>
+        </div>
+
+        <!-- Join Game -->
+        <div id="joinGame" class="card" style="display:none;">
+            <h2>Entrar no Jogo</h2>
+            <input type="text" id="gameCode" placeholder="Código do Jogo" style="width: 200px; text-align: center; font-size: 24px;">
+            <br>
+            <input type="text" id="playerName" placeholder="Seu Nome" style="width: 200px;">
+            <br>
+            <button onclick="joinGameAction()">🎯 Entrar no Jogo</button>
+        </div>
+
+        <!-- Game Screen -->
+        <div id="gameScreen" class="card" style="display:none;">
+            <div class="game-code">Código: <span id="displayGameCode"></span></div>
+            <div id="playersList"></div>
+            <button id="startBtn" onclick="startGame()" style="font-size: 20px; padding: 15px 30px;">
+                🎬 Iniciar Jogo
+            </button>
+            
+            <div id="questionDisplay" style="display:none;">
+                <h2 id="currentQuestion"></h2>
+                <div id="timer" class="timer"></div>
+                <div id="options"></div>
+                <button onclick="showResults()">📊 Mostrar Resultados</button>
+                <button onclick="nextQuestion()">➡️ Próxima Pergunta</button>
+            </div>
+            
+            <div id="results"></div>
+        </div>
+
+        <!-- Player Screen -->
+        <div id="playerScreen" class="card" style="display:none;">
+            <div id="waiting">
+                <h2>🎮 Conectado!</h2>
+                <p>Aguardando o jogo começar...</p>
+            </div>
+            
+            <div id="playerQuestion" style="display:none;">
+                <h2 id="questionText"></h2>
+                <div id="questionNumber"></div>
+                <div id="playerTimer" class="timer"></div>
+                <div id="playerOptions"></div>
+            </div>
+            
+            <div id="playerResults" style="display:none;">
+                <h2>📊 Resultados</h2>
+                <div id="resultContent"></div>
+                <div class="ranking">Sua pontuação: <span id="myScore">0</span> pts</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Simulação do Socket.IO para GitHub Pages
+        let gameData = {};
+        let currentGame = null;
+        let playerId = null;
+        let questionCount = 0;
+        let isHost = false;
+
+        function showHostSetup() {
+            document.getElementById('hostSetup').style.display = 'block';
+            document.getElementById('joinGame').style.display = 'none';
+            isHost = true;
+            addQuestion();
+        }
+
+        function showJoinGame() {
+            document.getElementById('joinGame').style.display = 'block';
+            document.getElementById('hostSetup').style.display = 'none';
+            isHost = false;
+        }
+
+        function addQuestion() {
+            questionCount++;
+            const div = document.createElement('div');
+            div.className = 'question-input';
+            div.innerHTML = `
+                <h3>📝 Pergunta ${questionCount}</h3>
+                <textarea placeholder="Digite sua pergunta aqui..." class="question" style="width: 100%; height: 60px;"></textarea><br>
+                <input type="text" placeholder="Opção A" class="option" style="width: 45%;">
+                <input type="text" placeholder="Opção B" class="option" style="width: 45%;"><br>
+                <input type="text" placeholder="Opção C" class="option" style="width: 45%;">
+                <input type="text" placeholder="Opção D" class="option" style="width: 45%;"><br>
+                <label>Resposta correta: 
+                    <select class="correct">
+                        <option value="A">A</option>
+                        <option value="B">B</option>
+                        <option value="C">C</option>
+                        <option value="D">D</option>
+                    </select>
+                </label>
+            `;
+            document.getElementById('questions').appendChild(div);
+        }
+
+        function createGame() {
+            const title = document.getElementById('quizTitle').value;
+            const timer = parseInt(document.getElementById('timer').value);
+            const shuffle = document.getElementById('shuffle').checked;
+            const questions = [];
+            
+            document.querySelectorAll('.question-input').forEach(q => {
+                const question = q.querySelector('.question').value;
+                const options = Array.from(q.querySelectorAll('.option')).map(o => o.value);
+                const correct = q.querySelector('.correct').value;
+                
+                if (question && options.every(o => o)) {
+                    questions.push({
+                        question: question,
+                        options: { A: options[0], B: options[1], C: options[2], D: options[3] },
+                        correct: correct
+                    });
+                }
+            });
+
+            if (questions.length === 0) {
+                alert('Adicione pelo menos uma pergunta completa!');
+                return;
+            }
+
+            const gameId = Math.random().toString(36).substr(2, 6).toUpperCase();
+            currentGame = {
+                id: gameId,
+                title: title,
+                questions: questions,
+                timer: timer,
+                shuffle: shuffle,
+                players: {},
+                currentQuestion: 0,
+                status: 'waiting'
+            };
+
+            localStorage.setItem('game_' + gameId, JSON.stringify(currentGame));
+            
+            document.getElementById('hostSetup').style.display = 'none';
+            document.getElementById('gameScreen').style.display = 'block';
+            document.getElementById('displayGameCode').textContent = gameId;
+        }
+
+        function joinGameAction() {
+            const gameCode = document.getElementById('gameCode').value.toUpperCase();
+            const playerName = document.getElementById('playerName').value;
+            
+            if (!gameCode || !playerName) {
+                alert('Digite o código do jogo e seu nome!');
+                return;
+            }
+
+            const gameData = localStorage.getItem('game_' + gameCode);
+            if (!gameData) {
+                alert('Jogo não encontrado!');
+                return;
+            }
+
+            currentGame = JSON.parse(gameData);
+            playerId = Math.random().toString(36).substr(2, 9);
+            currentGame.players[playerId] = { name: playerName, score: 0 };
+            
+            localStorage.setItem('game_' + gameCode, JSON.stringify(currentGame));
+            
+            document.getElementById('joinGame').style.display = 'none';
+            document.getElementById('playerScreen').style.display = 'block';
+        }
+
+        function startGame() {
+            if (!currentGame || currentGame.questions.length === 0) return;
+            
+            currentGame.status = 'question';
+            currentGame.currentQuestion = 0;
+            showQuestion();
+            document.getElementById('startBtn').style.display = 'none';
+        }
+
+        function showQuestion() {
+            const question = currentGame.questions[currentGame.currentQuestion];
+            let options = { ...question.options };
+            
+            if (currentGame.shuffle) {
+                const entries = Object.entries(options);
+                entries.sort(() => Math.random() - 0.5);
+                options = Object.fromEntries(entries);
+            }
+
+            if (isHost) {
+                document.getElementById('currentQuestion').textContent = 
+                    `${currentGame.currentQuestion + 1}/${currentGame.questions.length}: ${question.question}`;
+                
+                const optionsDiv = document.getElementById('options');
+                optionsDiv.innerHTML = '';
+                Object.entries(options).forEach(([key, value]) => {
+                    const div = document.createElement('div');
+                    div.textContent = `${key}: ${value}`;
+                    div.style.cssText = 'background: rgba(255,255,255,0.2); padding: 10px; margin: 5px; border-radius: 5px;';
+                    optionsDiv.appendChild(div);
+                });
+                
+                document.getElementById('questionDisplay').style.display = 'block';
+                startTimer('timer');
+            } else {
+                document.getElementById('waiting').style.display = 'none';
+                document.getElementById('questionText').textContent = question.question;
+                document.getElementById('questionNumber').textContent = 
+                    `Pergunta ${currentGame.currentQuestion + 1} de ${currentGame.questions.length}`;
+                
+                const optionsDiv = document.getElementById('playerOptions');
+                optionsDiv.innerHTML = '';
+                
+                Object.entries(options).forEach(([key, value]) => {
+                    const button = document.createElement('button');
+                    button.className = 'option';
+                    button.textContent = `${key}: ${value}`;
+                    button.onclick = () => selectAnswer(key, question.correct);
+                    optionsDiv.appendChild(button);
+                });
+                
+                document.getElementById('playerQuestion').style.display = 'block';
+                startTimer('playerTimer');
+            }
+        }
+
+        function startTimer(elementId) {
+            let timeLeft = currentGame.timer;
+            const timerElement = document.getElementById(elementId);
+            
+            const countdown = setInterval(() => {
+                timerElement.textContent = `⏰ ${timeLeft}s`;
+                timeLeft--;
+                
+                if (timeLeft < 0) {
+                    clearInterval(countdown);
+                    timerElement.textContent = '⏰ Tempo esgotado!';
+                    if (!isHost) {
+                        document.querySelectorAll('.option').forEach(btn => btn.disabled = true);
+                    }
+                }
+            }, 1000);
+        }
+
+        function selectAnswer(answer, correct) {
+            const isCorrect = answer === correct;
+            let points = 0;
+            
+            if (isCorrect) {
+                points = Math.max(100 - Math.floor(Math.random() * 50), 50); // Simula pontuação por velocidade
+                currentGame.players[playerId].score += points;
+            }
+            
+            document.querySelectorAll('.option').forEach(btn => btn.disabled = true);
+            document.getElementById('playerOptions').innerHTML = 
+                `<div style="font-size: 20px; padding: 20px;">
+                    ${isCorrect ? '✅ Correto!' : '❌ Incorreto'} 
+                    ${isCorrect ? `+${points} pontos` : ''}
+                </div>`;
+            
+            localStorage.setItem('game_' + currentGame.id, JSON.stringify(currentGame));
+        }
+
+        function showResults() {
+            const question = currentGame.questions[currentGame.currentQuestion];
+            const ranking = Object.values(currentGame.players)
+                .sort((a, b) => b.score - a.score)
+                .slice(0, 5);
+            
+            const resultsHtml = `
+                <h3>✅ Resposta Correta: ${question.correct}</h3>
+                <h3>🏆 Ranking:</h3>
+                ${ranking.map((p, i) => `<div class="ranking">${i+1}. ${p.name} - ${p.score} pts</div>`).join('')}
+            `;
+            
+            document.getElementById('results').innerHTML = resultsHtml;
+            
+            if (!isHost) {
+                document.getElementById('playerQuestion').style.display = 'none';
+                document.getElementById('playerResults').style.display = 'block';
+                document.getElementById('resultContent').innerHTML = resultsHtml;
+                document.getElementById('myScore').textContent = currentGame.players[playerId]?.score || 0;
+            }
+        }
+
+        function nextQuestion() {
+            currentGame.currentQuestion++;
+            
+            if (currentGame.currentQuestion >= currentGame.questions.length) {
+                showFinalResults();
+            } else {
+                document.getElementById('results').innerHTML = '';
+                if (!isHost) {
+                    document.getElementById('playerResults').style.display = 'none';
+                }
+                showQuestion();
+            }
+        }
+
+        function showFinalResults() {
+            const ranking = Object.values(currentGame.players)
+                .sort((a, b) => b.score - a.score);
+            
+            const finalHtml = `
+                <h2>🎉 Resultado Final! 🎉</h2>
+                ${ranking.map((p, i) => {
+                    const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '🏅';
+                    return `<div class="ranking">${medal} ${i+1}. ${p.name} - ${p.score} pts</div>`;
+                }).join('')}
+            `;
+            
+            document.getElementById('results').innerHTML = finalHtml;
+            
+            if (!isHost) {
+                document.getElementById('playerQuestion').style.display = 'none';
+                document.getElementById('playerResults').style.display = 'block';
+                document.getElementById('resultContent').innerHTML = finalHtml;
+            }
+        }
+
+        // Auto-refresh para jogadores (simula real-time)
+        if (!isHost) {
+            setInterval(() => {
+                if (currentGame && currentGame.id) {
+                    const updated = localStorage.getItem('game_' + currentGame.id);
+                    if (updated) {
+                        const newGame = JSON.parse(updated);
+                        if (newGame.status !== currentGame.status || 
+                            newGame.currentQuestion !== currentGame.currentQuestion) {
+                            currentGame = newGame;
+                            if (currentGame.status === 'question') {
+                                showQuestion();
+                            }
+                        }
+                    }
+                }
+            }, 2000);
+        }
+    </script>
+</body>
+</html>

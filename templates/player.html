@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>GamePlay Quiz Player</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <style>
+        body { font-family: Arial; text-align: center; padding: 20px; background: #f0f0f0; }
+        .container { max-width: 400px; margin: 0 auto; }
+        input, button { padding: 15px; margin: 10px; font-size: 16px; width: 200px; }
+        .option { background: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; }
+        .option:hover { background: #0056b3; }
+        .option:disabled { background: #ccc; }
+        .waiting { font-size: 18px; margin: 20px; }
+        .score { background: #28a745; color: white; padding: 10px; border-radius: 5px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div id="join">
+            <h1>Entrar no Quiz</h1>
+            <p>Código: {{ game_id }}</p>
+            <input type="text" id="playerName" placeholder="Seu nome">
+            <button onclick="joinGame()">Entrar</button>
+        </div>
+
+        <div id="waiting" style="display:none;">
+            <h2>Aguardando o jogo começar...</h2>
+            <div class="waiting">Você está conectado!</div>
+        </div>
+
+        <div id="question" style="display:none;">
+            <h2 id="questionText"></h2>
+            <div id="questionNumber"></div>
+            <div id="timer" style="font-size:20px; color:red; margin:10px;"></div>
+            <div id="optionsDiv"></div>
+        </div>
+
+        <div id="results" style="display:none;">
+            <h2>Resultados</h2>
+            <div id="resultContent"></div>
+            <div class="score">Sua pontuação: <span id="myScore">0</span></div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        const gameId = '{{ game_id }}';
+        let playerId = null;
+        let currentScore = 0;
+
+        function joinGame() {
+            const name = document.getElementById('playerName').value;
+            if (!name) return;
+            
+            socket.emit('join_game', {
+                game_id: gameId,
+                player_name: name
+            });
+        }
+
+        function selectAnswer(answer) {
+            socket.emit('answer', {
+                game_id: gameId,
+                player_id: playerId,
+                answer: answer
+            });
+            
+            // Desabilitar botões após resposta
+            document.querySelectorAll('.option').forEach(btn => btn.disabled = true);
+        }
+
+        socket.on('joined', (data) => {
+            playerId = data.player_id;
+            document.getElementById('join').style.display = 'none';
+            document.getElementById('waiting').style.display = 'block';
+        });
+
+        socket.on('question', (data) => {
+            document.getElementById('waiting').style.display = 'none';
+            document.getElementById('results').style.display = 'none';
+            document.getElementById('question').style.display = 'block';
+            
+            document.getElementById('questionText').textContent = data.question;
+            document.getElementById('questionNumber').textContent = 
+                `Pergunta ${data.number} de ${data.total}`;
+            
+            const optionsDiv = document.getElementById('optionsDiv');
+            optionsDiv.innerHTML = '';
+            
+            Object.entries(data.options).forEach(([key, value]) => {
+                const button = document.createElement('button');
+                button.className = 'option';
+                button.textContent = `${key}: ${value}`;
+                button.onclick = () => selectAnswer(key);
+                optionsDiv.appendChild(button);
+            });
+            
+            // Timer
+            let timeLeft = data.timer;
+            const timerDiv = document.getElementById('timer');
+            const countdown = setInterval(() => {
+                timerDiv.textContent = `⏰ ${timeLeft}s`;
+                timeLeft--;
+                if (timeLeft < 0) {
+                    clearInterval(countdown);
+                    timerDiv.textContent = '⏰ Tempo esgotado!';
+                    document.querySelectorAll('.option').forEach(btn => btn.disabled = true);
+                }
+            }, 1000);
+        });
+
+        socket.on('question_results', (data) => {
+            document.getElementById('question').style.display = 'none';
+            document.getElementById('results').style.display = 'block';
+            
+            document.getElementById('resultContent').innerHTML = `
+                <h3>Resposta Correta: ${data.correct_answer}</h3>
+                <h3>Top 5:</h3>
+                ${data.ranking.map((p, i) => `<div>${i+1}. ${p.name} - ${p.score} pts</div>`).join('')}
+            `;
+            
+            // Atualizar pontuação do jogador
+            const myPlayer = data.ranking.find(p => p.name === document.getElementById('playerName').value);
+            if (myPlayer) {
+                document.getElementById('myScore').textContent = myPlayer.score;
+            }
+        });
+
+        socket.on('final_results', (data) => {
+            document.getElementById('question').style.display = 'none';
+            document.getElementById('results').style.display = 'block';
+            
+            document.getElementById('resultContent').innerHTML = `
+                <h2>🏆 Resultado Final! 🏆</h2>
+                ${data.ranking.map((p, i) => {
+                    const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '';
+                    return `<div>${medal} ${i+1}. ${p.name} - ${p.score} pts</div>`;
+                }).join('')}
+            `;
+        });
+
+        socket.on('answer_received', () => {
+            document.getElementById('optionsDiv').innerHTML = '<div class="waiting">Resposta enviada! ✓</div>';
+        });
+
+        socket.on('error', (data) => {
+            alert(data.message);
+        });
+    </script>
+</body>
+</html>

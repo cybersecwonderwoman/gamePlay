@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>GamePlay Quiz Host</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <style>
+        body { font-family: Arial; text-align: center; padding: 20px; }
+        .quiz-setup { max-width: 600px; margin: 0 auto; }
+        .question-input { margin: 10px 0; }
+        input, textarea, button { padding: 10px; margin: 5px; }
+        .game-screen { display: none; }
+        .players { text-align: left; max-width: 300px; margin: 20px auto; }
+        .ranking { background: #f0f0f0; padding: 10px; margin: 5px; }
+    </style>
+</head>
+<body>
+    <div id="setup" class="quiz-setup">
+        <h1>Criar Quiz</h1>
+        <input type="text" id="quizTitle" placeholder="Título do Quiz">
+        <div>
+            <label>Tempo por pergunta (segundos): </label>
+            <input type="number" id="timer" value="30" min="10" max="120">
+        </div>
+        <div>
+            <label>
+                <input type="checkbox" id="shuffle"> Embaralhar respostas
+            </label>
+        </div>
+        <div id="questions"></div>
+        <button onclick="addQuestion()">Adicionar Pergunta</button>
+        <button onclick="createGame()">Criar Jogo</button>
+    </div>
+
+    <div id="game" class="game-screen">
+        <h1>Código do Jogo: <span id="gameCode"></span></h1>
+        <div id="players" class="players"></div>
+        <button id="startBtn" onclick="startGame()">Iniciar Jogo</button>
+        <div id="questionDisplay" style="display:none;">
+            <h2 id="currentQuestion"></h2>
+            <div id="timer" style="font-size:24px; color:red; margin:10px;"></div>
+            <div id="options"></div>
+            <button onclick="showResults()">Mostrar Resultados</button>
+            <button onclick="nextQuestion()">Próxima Pergunta</button>
+        </div>
+        <div id="results"></div>
+    </div>
+
+    <script>
+        const socket = io();
+        let gameId = null;
+        let questionCount = 0;
+
+        function addQuestion() {
+            questionCount++;
+            const div = document.createElement('div');
+            div.className = 'question-input';
+            div.innerHTML = `
+                <h3>Pergunta ${questionCount}</h3>
+                <textarea placeholder="Pergunta" class="question"></textarea><br>
+                <input type="text" placeholder="Opção A" class="option">
+                <input type="text" placeholder="Opção B" class="option">
+                <input type="text" placeholder="Opção C" class="option">
+                <input type="text" placeholder="Opção D" class="option"><br>
+                <select class="correct">
+                    <option value="A">A</option>
+                    <option value="B">B</option>
+                    <option value="C">C</option>
+                    <option value="D">D</option>
+                </select>
+            `;
+            document.getElementById('questions').appendChild(div);
+        }
+
+        function createGame() {
+            const title = document.getElementById('quizTitle').value;
+            const timer = parseInt(document.getElementById('timer').value);
+            const shuffle = document.getElementById('shuffle').checked;
+            const questions = [];
+            
+            document.querySelectorAll('.question-input').forEach(q => {
+                const question = q.querySelector('.question').value;
+                const options = Array.from(q.querySelectorAll('.option')).map(o => o.value);
+                const correct = q.querySelector('.correct').value;
+                
+                questions.push({
+                    question: question,
+                    options: { A: options[0], B: options[1], C: options[2], D: options[3] },
+                    correct: correct
+                });
+            });
+
+            fetch('/create_game', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ 
+                    title: title, 
+                    questions: questions,
+                    timer: timer,
+                    shuffle: shuffle
+                })
+            })
+            .then(r => r.json())
+            .then(data => {
+                gameId = data.game_id;
+                document.getElementById('setup').style.display = 'none';
+                document.getElementById('game').style.display = 'block';
+                document.getElementById('gameCode').textContent = gameId;
+            });
+        }
+
+        function startGame() {
+            socket.emit('start_game', { game_id: gameId });
+            document.getElementById('startBtn').style.display = 'none';
+        }
+
+        function showResults() {
+            socket.emit('show_results', { game_id: gameId });
+        }
+
+        function nextQuestion() {
+            socket.emit('next_question', { game_id: gameId });
+        }
+
+        socket.on('player_joined', (data) => {
+            const div = document.createElement('div');
+            div.textContent = data.name;
+            document.getElementById('players').appendChild(div);
+        });
+
+        socket.on('question', (data) => {
+            document.getElementById('currentQuestion').textContent = 
+                `${data.number}/${data.total}: ${data.question}`;
+            
+            const optionsDiv = document.getElementById('options');
+            optionsDiv.innerHTML = '';
+            Object.entries(data.options).forEach(([key, value]) => {
+                const div = document.createElement('div');
+                div.textContent = `${key}: ${value}`;
+                optionsDiv.appendChild(div);
+            });
+            
+            document.getElementById('questionDisplay').style.display = 'block';
+            
+            // Timer
+            let timeLeft = data.timer;
+            const timerDiv = document.getElementById('timer');
+            const countdown = setInterval(() => {
+                timerDiv.textContent = `⏰ ${timeLeft}s`;
+                timeLeft--;
+                if (timeLeft < 0) {
+                    clearInterval(countdown);
+                    timerDiv.textContent = '⏰ Tempo esgotado!';
+                }
+            }, 1000);
+        });
+
+        socket.on('question_results', (data) => {
+            document.getElementById('results').innerHTML = `
+                <h3>Resposta Correta: ${data.correct_answer}</h3>
+                <h3>Ranking:</h3>
+                ${data.ranking.map((p, i) => `<div class="ranking">${i+1}. ${p.name} - ${p.score} pts</div>`).join('')}
+            `;
+        });
+
+        socket.on('final_results', (data) => {
+            document.getElementById('results').innerHTML = `
+                <h2>Resultado Final!</h2>
+                ${data.ranking.map((p, i) => `<div class="ranking">${i+1}. ${p.name} - ${p.score} pts</div>`).join('')}
+            `;
+        });
+
+        addQuestion();
+    </script>
+</body>
+</html>
